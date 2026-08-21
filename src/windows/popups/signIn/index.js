@@ -12,10 +12,12 @@
     mounted() {
       // 主进程下发的状态
       window.electronAPI.signIn_m_load((event, data) => {
+        data = data || event;
         if (data) this.applyStatus(data);
       });
       // 签到结果：无论成功与否都用最新状态刷新 UI（气泡庆祝由主进程逻辑层触发）
       window.electronAPI.signIn_m_result((event, data) => {
+        data = data || event;
         if (data && data.status) this.applyStatus(data.status);
       });
       // 通知主进程渲染层已就绪，请求下发状态

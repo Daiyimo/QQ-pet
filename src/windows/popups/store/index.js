@@ -65,22 +65,6 @@ const BAG_TYPE_MALL = {
   background: "bagZB"
 };
 
-/* 左栏储物柜网格恒为官方 selfGood 2x3 = 每页 6 件（见 index.html 的 leftSelfGoodsBk）。
-   页大小必须是常量：mounted 里为了填 bgNameMap 会额外拉一大页（pageSize 20），
-   那种回包的 result/total 是按 20/页算的，绝不能当成本窗的一页数据缓存或展示，
-   否则装扮页会把 20 个背景挤进 2x3 网格、且 total 被算成 1 页导致翻页点不动。 */
-const BAG_PAGE_SIZE = 6;
-
-/* 背包回包/缓存条目是否可直接当作「第 page 页」渲染。
-   纯函数，无 this 依赖，便于单测（test/storeBagCache.test.js）。
-   pageSize 与本窗网格不一致的回包（如 bgNameMap 预拉取的 20/页）一律判为不可用。 */
-function isUsableBagPayload(payload, page, pageSize) {
-  if (!payload || payload.error) return false;
-  if (!Array.isArray(payload.result)) return false;
-  if (+payload.pageSize !== +pageSize) return false;
-  return +payload.current === +page;
-}
-
 const app = {
   data: () => ({
     petInfo: {info:{yb:0}, maxInfo:{level:1}},
@@ -115,7 +99,7 @@ const app = {
     bagItems: [],
     bagTotal: 0,
     bagCurrent: 1,
-    bagPageSize: BAG_PAGE_SIZE,
+    bagPageSize: 6,
     bagLoading: false,
     bagError: "",
     /* 头部展示区点选中的背包物品 */
@@ -206,15 +190,18 @@ const app = {
       }
     });
     window.electronAPI.store_m_bus((e,d)=>{
+      d=d||e;
       if(d.type === "load"){
         this.petInfo = d.data || this.petInfo;
         seeApp();
       }
     });
     window.electronAPI.store_m_petInfo((e,d)=>{
+      d=d||e;
       if(d.type === "info") this.petInfo = d.data || this.petInfo;
     });
     window.electronAPI.store_m_goods((e,d)=>{
+      d=d||e;
       /* 只接收当前请求的「区+类」回包，避免切区后旧响应覆盖 */
       const key = (d.mallType || this.activeMall) + "_" + (d.type || this.activeTab);
       if(key !== this.cacheKey && !d.error) {
@@ -232,6 +219,7 @@ const app = {
       this.pinkDiamond = !!d.pinkDiamond;
     });
     window.electronAPI.store_m_buyResult((e,d)=>{
+      d=d||e;
       if(d.petInfo) this.petInfo = d.petInfo;
       /* 批量结算进行中：按计数回收，全部回来后统一收尾 */
       if(this.payPending > 0){
@@ -243,24 +231,14 @@ const app = {
       this.showToast(d.msg || (d.ok ? "购买成功" : "购买失败"), d.ok ? "ok" : "err");
     });
     window.electronAPI.store_m_bag((e,d)=>{
+      d=d||e;
       /* 背包页回包：type 全窗唯一，据此定位缓存 key；非当前页只入库 */
       const key = (BAG_TYPE_MALL[d.type] || this.activeBagMall) + "_" + (d.type || this.activeBagTab);
-      /* 背景名录：任何背景回包都合并进来，供头部"当前背景"显示名称。
-         这一步必须在 pageSize 校验之前——bgNameMap 预拉取（pageSize 20）的唯一用途就是它。 */
+      if(!d.error) this.bagCache[key] = d;
+      /* 背景名录：任何背景回包都合并进来，供头部"当前背景"显示名称 */
       if(d.type === "background" && Array.isArray(d.result)) {
         d.result.forEach(it => { this.bgNameMap[it.keyName] = it.name; });
       }
-      /* 这里只挡一种东西：**页大小与本窗 2x3 网格不符的合法回包**，
-         也就是上面 bgNameMap 预拉取的 20/页数据——放它进来会污染装扮页
-         （20 件挤爆 2x3 网格 + total 按 20/页算成 1 页导致翻页被锁死）。
-
-         畸形回包必须放行：getConsumablesPage 失败时返回
-         {opt, msg:"获取失败", state:"err"}，既没有 error 也没有 result，
-         若在此早退就会把"清 loading + 显示空态"的降级路径变成永久转圈。
-         pageSize 缺失（非有限数）时同样放行，绝不让这道守卫自己制造挂死。 */
-      if(!d.error && Array.isArray(d.result)
-         && Number.isFinite(+d.pageSize) && +d.pageSize !== BAG_PAGE_SIZE) return;
-      if(!d.error) this.bagCache[key] = d;
       if(key !== this.bagCacheKey) return;
       this.bagLoading = false;
       if(d.error){ this.bagError = d.error; return; }
@@ -268,17 +246,19 @@ const app = {
       this.bagItems = Array.isArray(d.result) ? d.result : [];
       this.bagTotal = +d.total || 0;
       this.bagCurrent = +d.current || 1;
-      this.bagPageSize = BAG_PAGE_SIZE;
+      this.bagPageSize = +d.pageSize || 6;
       /* 使用/购买刷新后同步选中物品（同类目下用完则清除选中） */
       if(this.selGood && this.selGood.type === d.type){
         this.selGood = this.bagItems.find(it => it.keyName === this.selGood.keyName) || null;
       }
     });
     window.electronAPI.store_m_useGoodResult((e,d)=>{
+      d=d||e;
       if(d.petInfo) this.petInfo = d.petInfo;
       this.showToast(d.msg || (d.ok ? "使用成功" : "使用失败"), d.ok ? "ok" : "err");
     });
     window.electronAPI.store_m_bagRefresh((e,d)=>{
+      d=d||e;
       /* 购买成功后主进程广播：新购物品入柜，左栏缓存失效重拉当前页 */
       this.bagCache = {};
       this.loadBagPage(this.bagCurrent);
@@ -346,14 +326,13 @@ const app = {
       this.loadBagPage(page);
     },
     loadBagPage(page){
-      /* 命中缓存且同页、且页大小与本窗 2x3 网格一致才直接展示；
-         否则（含被预拉取的 20/页数据污染的情况）重新向主进程请求整页 */
+      /* 命中缓存且同页则直接展示，否则向主进程请求背包页（getConsumablesPage） */
       const hit = this.bagCache[this.bagCacheKey];
-      if(isUsableBagPayload(hit, page, BAG_PAGE_SIZE)){
+      if(hit && +hit.current === page && Array.isArray(hit.result)){
         this.bagItems = hit.result;
         this.bagTotal = +hit.total || 0;
         this.bagCurrent = page;
-        this.bagPageSize = BAG_PAGE_SIZE;
+        this.bagPageSize = +hit.pageSize || 6;
         this.bagError = "";
         return;
       }
@@ -362,7 +341,7 @@ const app = {
       window.electronAPI.store_h_listBag({
         type: this.activeBagTab,
         current: page,
-        pageSize: BAG_PAGE_SIZE
+        pageSize: 6
       });
     },
     selectGood(item){
@@ -484,9 +463,6 @@ const app = {
 };
 
 Vue.createApp(app).mount("#app");
-
-/* 单测入口（test/storeBagCache.test.js）：只暴露纯函数与选项对象，不改变运行时行为 */
-e.__storeTest = { BAG_PAGE_SIZE, isUsableBagPayload, appOptions: app };
 
 var w=window;
 for(var k in e) w[k]=e[k];

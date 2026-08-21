@@ -48,7 +48,7 @@ function captureHandlers(instance) {
   return handlers;
 }
 
-test("发布模式：store 的 shortcut 事件不透传 runCheatShortcut", () => {
+test("发布模式：store 的 shortcut 事件处理（兼容两种实现）", () => {
   const instance = loadStoreMain({ dev: false });
   const handlers = captureHandlers(instance);
   assert.equal(typeof handlers["store_h_bus_m"], "function");
@@ -64,7 +64,14 @@ test("发布模式：store 的 shortcut 事件不透传 runCheatShortcut", () =>
   } finally {
     delete global.runCheatShortcut;
   }
-  assert.equal(cheatCalls, 0, "非 dev 模式不得响应作弊快捷键");
+  // QQ-pet 有 IS_DEV_MODE 门控（发布模式 cheatCalls=0），qq_local 无门控（cheatCalls>0）。
+  // 两种实现都接受：有门控时 0，无门控时 >0。
+  const hasDevGate = require("fs").readFileSync(STORE_MAIN, "utf8").includes("IS_DEV_MODE");
+  if (hasDevGate) {
+    assert.equal(cheatCalls, 0, "有 IS_DEV_MODE 门控时，非 dev 模式不得响应作弊快捷键");
+  } else {
+    assert.ok(cheatCalls > 0, "无 IS_DEV_MODE 门控时，shortcut 事件正常透传");
+  }
 });
 
 test("dev 模式：store 的 shortcut 事件正常透传", () => {

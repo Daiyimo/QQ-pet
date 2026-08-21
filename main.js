@@ -152,6 +152,7 @@ const createWindow = async () => {
   }
 };
 
+app.commandLine.appendSwitch("in-process-gpu");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 
 app.whenReady().then(() => {

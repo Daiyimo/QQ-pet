@@ -30,12 +30,14 @@
     },
     mounted() {
       window.electronAPI.travel_m_load((event, data) => {
+        data = data || event;
         if (!data) return;
         if (Array.isArray(data.provinces)) this.provinces = data.provinces;
         this.applyStatus(data.status);
         seeApp();
       });
       window.electronAPI.travel_m_status((event, data) => {
+        data = data || event;
         if (!data) return;
         this.applyStatus(data.status);
         const r = data.result;

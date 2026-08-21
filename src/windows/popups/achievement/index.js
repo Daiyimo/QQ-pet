@@ -16,6 +16,7 @@
     },
     mounted() {
       window.electronAPI.achievement_m_load((event, data) => {
+        data = data || event;
         if (!data || !data.ok) return;
         this.list = data.list || [];
       });

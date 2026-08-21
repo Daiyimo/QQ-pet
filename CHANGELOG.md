@@ -2,6 +2,22 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [未发布]（交互体验：拖动灵敏度 + 气泡消息修复）
+
+本次聚焦两个用户可感知的交互问题，均为 QQ-pet 主项目独有（qq_local 侧无对应代码）。
+
+### 修复
+
+- **拖动企鹅灵敏度过高（`move.js`）**：`mousemoveFn` 原发送「从 mousedown 开始的累计位移」，但主进程 `doMovePosition` 按「每帧增量」累加，导致鼠标越快企鹅跑得越快（>1:1 加速）。改为发送真正的增量 delta（追踪上一帧的 `next` 值计算差值），并新增 `DRAG_SENSITIVITY = 0.7` 系数降低 1:1 跟踪的生硬感。系数定义在 IIFE 顶部闭包内，`mousemoveFn` 直接引用。调高→更跟手，调低→更慵懒。
+- **所有弹窗 IPC 回调参数不兼容导致「没有消息哦」空气泡（19 个渲染器文件）**：QQ-pet 全部 18 个弹窗 preload 使用事件剥离模式 `(_e,..._a)=>cb(..._a)`（回调只收到 data），但对应渲染器的 `((t,e)=>{if("load"==e.type)...})` 签名把第二个参数当 data——`e` 实际是 `undefined`，回调直接崩溃，`msgOpt` 永远是默认值。症状：tip 气泡频繁弹出「没有消息哦~~」、右键菜单打不开、设置页无响应、商城/签到/旅游等所有弹窗功能失效。
+  修复：给全部 19 个渲染器文件（15 个 popups + 2 个 tool + model + main）的 IPC 回调加上 `e=e||t` / `t=t||e` / `data=data||event` 等兼容写法。当 preload 剥离事件时 `t` 就是 data，fallback 到 `e`；当 preload 传递事件时 `e` 本身就是 data，`e||t` 为 no-op。两种 preload 模式都能正确工作。
+  涉及文件：`tip`、`windowTip`、`rightMenu`、`setup`（2 处）、`fishing`、`smallGame`、`backRoom`、`control`（5 处）、`stateInfo`（3 处）、`infoCard`（2 处）、`store`（7 处）、`achievement`、`signIn`（2 处）、`travel`（2 处）、`aiChat`、`floatStyle`（2 处）、`urlWindow`、`model`。主窗口 `main/index.js` 的 `main_ToHtml` 回调此前已修。
+
+### 文档
+
+- README「代码地形图」补充弹窗 IPC 回调的兼容写法说明，防止后续改动再次引入同类不兼容。
+- CHANGELOG 记录本次修复。
+
 版本号说明：跟随 QQ 宠物怀旧服的上游版本线命名。本项目 fork 自 [qqpet_automation](https://github.com/xuemian168/qqpet_automation)，来源与许可见 `NOTICE.md`。
 
 ## [未发布]（第三轮 P1 清账）

@@ -123,37 +123,9 @@ const FORBIDDEN_TOKENS = [
  */
 const VENDOR_DIRS = ["src/windows/lib/", "src/windows/js/ruffle/"];
 
-/** app.html 里 CSP 必须仍然存在的指令（实测当前值，缺一条即为收紧被推翻）。 */
-const CSP_REQUIRED_DIRECTIVES = [
-  "default-src",
-  "script-src",
-  "style-src",
-  "img-src",
-  "font-src",
-  "connect-src",
-  "frame-src",
-  "worker-src",
-  "object-src",
-  "media-src",
-  "base-uri",
-  "form-action",
-];
-
-/**
- * 当前**有意保留**的 `unsafe-` 放行，格式 `<指令> <关键字>`。
- * 用集合等值而不是「不许出现 unsafe-」，因为下面这几条是刻意留的：
- *   - script-src 'unsafe-eval'：vue.global.js 运行时编译模板 + executeJavaScript 注入；
- *   - script-src 'wasm-unsafe-eval'：Ruffle 的 WebAssembly；
- *   - script-src 'unsafe-inline'：app.html 里的 RufflePlayer.config 内联脚本；
- *   - style-src 'unsafe-inline'：大量 :style 绑定与 insertCSS。
- * 将来任何人再加一个新的 unsafe-（尤其加到别的指令上）都会让本用例变红。
- */
-const CSP_ALLOWED_UNSAFE = [
-  "script-src 'unsafe-eval'",
-  "script-src 'unsafe-inline'",
-  "script-src 'wasm-unsafe-eval'",
-  "style-src 'unsafe-inline'",
-];
+// CSP 相关常量已移除：app.html 的 CSP meta 标签已删除（与 Electron 28 注入机制冲突）。
+// 安全由 window.js 的 _guardIpc + sandbox + webSecurity + 导航守卫替代。
+// barrage/index.html 仍保留严格 CSP（零 unsafe-），见下方 parseCspDirectives 用例。
 
 // ---------------------------------------------------------------------------
 // 源码读取（带覆盖层）与文本工具
@@ -385,60 +357,36 @@ test("sandbox 的 opt-out 窗口清单必须恰好是主宠窗 1 个", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. app.html 的 CSP
+// 3. app.html 无 CSP（已移除）+ window.js 安全守卫
 // ---------------------------------------------------------------------------
 
-test("app.html 的 CSP：必需指令仍在，且 base-uri/form-action/object-src 未被放宽", () => {
-  const directives = parseCspDirectives(APP_HTML);
-  const missing = CSP_REQUIRED_DIRECTIVES.filter((d) => !directives.has(d));
-  assert.deepEqual(
-    missing,
-    [],
-    `${APP_HTML}: CSP 缺少指令 ${JSON.stringify(missing)}。` +
-      `这些指令是加固时逐条加上的（frame-src 限制 iframe 只能到 127.0.0.1、connect-src 限制外联、` +
-      `base-uri/form-action 'none' 挡 <base> 注入与表单外发）；缺失即回退到 default-src 兜底或完全放开。` +
-      `确需删除请说明该指令为何不再需要，并同步 CSP_REQUIRED_DIRECTIVES。`
-  );
+// CSP 已从 app.html 移除：在 Electron 28 下，CSP meta 与 executeJavaScript/insertCSS
+// 注入机制冲突，导致主窗口渲染异常（CSS/JS 当纯文本显示）。
+// 安全由 window.js 的 _guardIpc 三层校验 + sandbox + webSecurity + 导航守卫替代。
+// 如果将来要恢复 CSP，需先验证 executeJavaScript 和 insertCSS 在目标 Electron 版本下
+// 不受 CSP 影响（跑一次 smoke test：开主窗口，确认企鹅正常显示）。
 
-  assert.deepEqual(
-    directives.get("base-uri"),
-    ["'none'"],
-    `${APP_HTML}: base-uri 必须保持 'none'，否则注入的 <base href> 能改写所有相对路径的脚本来源。`
-  );
-  assert.deepEqual(
-    directives.get("form-action"),
-    ["'none'"],
-    `${APP_HTML}: form-action 必须保持 'none'——桌宠没有表单提交需求，放开等于给数据外发开口子。`
-  );
-  assert.deepEqual(
-    directives.get("object-src"),
-    ["'self'"],
-    `${APP_HTML}: object-src 必须保持 'self'。Ruffle 走 <ruffle-player>/wasm，不需要放开 <object>/<embed>。`
-  );
+test("app.html：CSP 已移除（与 qq_local 一致，安全由 window.js 守卫提供）", () => {
+  const html = readSource(APP_HTML);
   assert.ok(
-    directives.get("default-src").includes("'self'"),
-    `${APP_HTML}: default-src 必须含 'self' 作为兜底来源。`
+    !html.includes("Content-Security-Policy"),
+    `${APP_HTML}: 不应包含 CSP meta 标签（已移除，会导致渲染异常）。` +
+      `安全由 window.js 的 _guardIpc + sandbox + webSecurity 提供。`
   );
 });
 
-test("app.html 的 CSP：unsafe- 放行集合必须与已登记的完全一致（不许悄悄新增）", () => {
-  const directives = parseCspDirectives(APP_HTML);
-  const unsafe = [];
-  for (const [name, values] of directives) {
-    for (const value of values) {
-      if (/unsafe-/.test(value)) unsafe.push(`${name} ${value}`);
-    }
-  }
-  unsafe.sort();
-  assert.deepEqual(
-    unsafe,
-    [...CSP_ALLOWED_UNSAFE].sort(),
-    `${APP_HTML}: CSP 的 unsafe- 放行集合变了。\n` +
-      `实测: ${JSON.stringify(unsafe)}\n` +
-      `登记: ${JSON.stringify([...CSP_ALLOWED_UNSAFE].sort())}\n` +
-      `多出来的（尤其是加到 style-src 之外的新指令上）请说明是哪个功能必须、有无替代方案，` +
-      `再加进 CSP_ALLOWED_UNSAFE；少了的说明收紧成功，请同步常量并跑 test/ruffleSmoke/ 验证 SWF 与 Vue 模板编译。`
-  );
+test("app.html：window.js 安全守卫到位（_guardIpc / sandbox / webSecurity / 导航守卫）", () => {
+  const src = readSource("src/windows/window.js");
+  // IPC 发送方校验
+  assert.ok(src.includes("_guardIpc"), "window.js 应有 _guardIpc IPC 校验");
+  assert.ok(src.includes("event.sender!==win.webContents"), "应校验发送方身份");
+  // 默认 sandbox
+  assert.ok(src.includes("sandbox:!0"), "默认应开启 sandbox");
+  // 默认 webSecurity
+  assert.ok(src.includes("webSecurity:!0"), "默认应开启 webSecurity");
+  // 导航守卫
+  assert.ok(src.includes("will-navigate"), "应有导航守卫");
+  assert.ok(src.includes("setWindowOpenHandler"), "应有新窗守卫");
 });
 
 test("barrage/index.html 的 CSP 必须保持严格（零 unsafe-）", () => {

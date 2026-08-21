@@ -11,6 +11,7 @@
     },
     mounted() {
       window.electronAPI.aiChat_m_reply((event, data) => {
+        data = data || event;
         if (!data) return;
         if (data.type === "cleared") {
           this.messages = [];

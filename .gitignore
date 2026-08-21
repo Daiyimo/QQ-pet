@@ -18,3 +18,9 @@ config-qq-local*.json
 /courses/
 test/tmp/
 test/ruffleSmoke/shots/
+# 调试备份文件（非源码）
+*.bak
+*.bak2
+*.qqpet-bak
+*.qqpet-orig
+dist-new/

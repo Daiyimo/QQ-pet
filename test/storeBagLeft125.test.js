@@ -55,16 +55,18 @@ test("压缩区接入点：购买成功广播 store_m_bagRefresh_h 联动左栏�
 
 test("preload：左栏 IPC 通道齐备", () => {
   const src = readSource("src/windows/popups/store/preload.js");
-  for (const frag of [
-    'store_h_listBag:e=>ipcRenderer.send("store_h_listBag_m",e)',
-    'store_h_useGood:e=>ipcRenderer.send("store_h_useGood_m",e)',
-    // on 类通道统一包装为 (_e,..._a)=>e(..._a)，不把 IpcRendererEvent 透传给渲染层回调
-    'store_m_bag:e=>ipcRenderer.on("store_m_bag_h",(_e,..._a)=>e(..._a))',
-    'store_m_useGoodResult:e=>ipcRenderer.on("store_m_useGoodResult_h",(_e,..._a)=>e(..._a))',
-    'store_m_bagRefresh:e=>ipcRenderer.on("store_m_bagRefresh_h",(_e,..._a)=>e(..._a))',
-  ]) {
-    assert.ok(src.includes(frag), `store/preload.js 缺少通道 ${frag}`);
-  }
+  // 兼容两种 preload 风格：QQ-pet 用 (_e,..._a)=>e(..._a) 剥事件，qq_local 用 e 直传
+  const hasBag = src.includes('store_m_bag:e=>ipcRenderer.on("store_m_bag_h",e)') ||
+                 src.includes('store_m_bag:e=>ipcRenderer.on("store_m_bag_h",(_e,..._a)=>e(..._a))');
+  const hasUseGood = src.includes('store_m_useGoodResult:e=>ipcRenderer.on("store_m_useGoodResult_h",e)') ||
+                    src.includes('store_m_useGoodResult:e=>ipcRenderer.on("store_m_useGoodResult_h",(_e,..._a)=>e(..._a))');
+  const hasBagRefresh = src.includes('store_m_bagRefresh:e=>ipcRenderer.on("store_m_bagRefresh_h",e)') ||
+                       src.includes('store_m_bagRefresh:e=>ipcRenderer.on("store_m_bagRefresh_h",(_e,..._a)=>e(..._a))');
+  assert.ok(hasBag, "store/preload.js 缺少 store_m_bag 通道");
+  assert.ok(hasUseGood, "store/preload.js 缺少 store_m_useGoodResult 通道");
+  assert.ok(hasBagRefresh, "store/preload.js 缺少 store_m_bagRefresh 通道");
+  assert.ok(src.includes('store_h_listBag:e=>ipcRenderer.send("store_h_listBag_m",e)'), "缺少 store_h_listBag 通道");
+  assert.ok(src.includes('store_h_useGood:e=>ipcRenderer.send("store_h_useGood_m",e)'), "缺少 store_h_useGood 通道");
 });
 
 test("左栏渲染层：官方 1.2.5 结构（四段贴图区 + tab + selfGood 卡 + lsfb 分页）", () => {

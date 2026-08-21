@@ -218,6 +218,10 @@ npm test        # node --test test/*.test.js
 
 `src/windows/lib/`（Vue / Ant Design / iconfont）与 `src/windows/js/ruffle/` 是第三方发行版，不要改。
 
+**弹窗 IPC 回调的兼容写法**：全部 18 个弹窗 preload 使用事件剥离模式 `(_e,..._a)=>cb(..._a)`（回调只收到 data），但渲染器回调签名是 `((t,e)=>{if("load"==e.type)...})`。改渲染器时务必加 `e=e||t` 或 `t=t||e` 让第二个参数 fallback 到第一个——否则 `e` 为 `undefined`，回调崩溃、UI 静默失效（曾导致 tip 气泡永远显示「没有消息哦~~」、右键菜单打不开等）。
+
+**拖动灵敏度**：`src/windows/util/move.js` 顶部的 `DRAG_SENSITIVITY` 常量（默认 `0.7`）控制企鹅跟随鼠标的速度比。`1.0` = 完全跟手，越低越慵懒。
+
 ### 日志与异常约定（新代码按此写）
 
 一轮全量审查后定下的口径。存量代码里仍有多种写法并存，**不必专门去统一**，但新代码与顺手改到的地方按这个来，避免继续漂：
